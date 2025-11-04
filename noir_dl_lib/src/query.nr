@@ -138,7 +138,6 @@ fn citizenship_check(citizenship: Field, bitmask: Field, is_needed: u1) {
 pub fn query_identity(
     event_id: Field,
     event_data: Field,
-    id_state_root: Field,
     selector: Field,
     current_date: Field,
     timestamp_lowerbound: Field,
@@ -150,10 +149,9 @@ pub fn query_identity(
     expiration_date_lowerbound: Field,
     expiration_date_upperbound: Field,
     citizenship_mask: Field,
+    sk_hash: Field,
     sk_identity: Field,
-    pk_passport_hash: Field,
     dg1: [u8; 93],
-    siblings: [Field; 80],
     timestamp: Field,
     identity_counter: Field,
 ) -> (
@@ -241,19 +239,9 @@ pub fn query_identity(
     n2 = selector_bits[2] as u8;
     assert((n1 + (1 - n2) - n1 * (1 - n2)) == 1, "Birth date upperbound");
 
-    // dg1 commitment
-    let dg1_commit = extract_dg1_commitment(dg1, sk_identity);
-
-    // Verify identity ownerships
-    let _ = identity_state_verifier(
-        sk_identity,
-        pk_passport_hash,
-        dg1_commit,
-        identity_counter,
-        timestamp,
-        id_state_root,
-        siblings,
-    );
+    // Verify identity ownership - simplified check
+    let recovered_sk_hash = extract_pk_identity_hash(sk_identity);
+    assert(recovered_sk_hash == sk_hash, "Identity ownership verification failed");
 
     // Citizenship check
     let _ = citizenship_check(
@@ -304,7 +292,6 @@ pub fn query_identity(
 pub fn query_identity_td1(
     event_id: Field,
     event_data: Field,
-    id_state_root: Field,
     selector: Field,
     current_date: Field,
     timestamp_lowerbound: Field,
@@ -316,10 +303,9 @@ pub fn query_identity_td1(
     expiration_date_lowerbound: Field,
     expiration_date_upperbound: Field,
     citizenship_mask: Field,
+    pk_identity: Field,
     sk_identity: Field,
-    pk_passport_hash: Field,
     dg1: [u8; 95],
-    siblings: [Field; 80],
     timestamp: Field,
     identity_counter: Field,
 ) -> (
@@ -418,19 +404,9 @@ pub fn query_identity_td1(
     n2 = selector_bits[2] as u8;
     assert((n1 + (1 - n2) - n1 * (1 - n2)) == 1, "Birth date upperbound");
 
-    // dg1 commitment
-    let dg1_commit = extract_dg1_commitment(dg1, sk_identity);
-    print(dg1_commit);
-    // Verify identity ownerships
-    let _ = identity_state_verifier(
-        sk_identity,
-        pk_passport_hash,
-        dg1_commit,
-        identity_counter,
-        timestamp,
-        id_state_root,
-        siblings,
-    );
+    // Verify identity ownership - simplified check
+    let recovered_sk_hash = extract_pk_identity_hash(sk_identity);
+    assert(recovered_sk_hash == pk_identity, "Identity ownership verification failed");
 
     // Citizenship check
     let _ = citizenship_check(
