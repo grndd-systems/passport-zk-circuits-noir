@@ -30,6 +30,40 @@ function computeHash(outLen, input) {
     return new Uint8Array(hash);
 }
 
+function shaBlockSize(hashBytes) {
+    return hashBytes <= 32 ? 64 : 128;
+}
+
+function shaLengthFieldSize(hashBytes) {
+    return hashBytes <= 32 ? 8 : 16;
+}
+
+function shaPrepad(data, hashBytes) {
+    const blockSize = shaBlockSize(hashBytes);
+    const lengthField = shaLengthFieldSize(hashBytes);
+    const msgLenBits = data.length * 8;
+
+    const minPadded = data.length + 1 + lengthField;
+    const paddedSize = Math.ceil(minPadded / blockSize) * blockSize;
+
+    const result = new Uint8Array(paddedSize);
+    result.set(data);
+    result[data.length] = 0x80;
+    // Write message length in bits as big-endian in the last 8 bytes.
+    // Split into two 32-bit halves to avoid JS >>> wrapping at 32 bits.
+    const lo = msgLenBits & 0xFFFFFFFF;
+    const hi = Math.floor(msgLenBits / 0x100000000);
+    result[paddedSize - 8] = (hi >>> 24) & 0xff;
+    result[paddedSize - 7] = (hi >>> 16) & 0xff;
+    result[paddedSize - 6] = (hi >>> 8) & 0xff;
+    result[paddedSize - 5] = hi & 0xff;
+    result[paddedSize - 4] = (lo >>> 24) & 0xff;
+    result[paddedSize - 3] = (lo >>> 16) & 0xff;
+    result[paddedSize - 2] = (lo >>> 8) & 0xff;
+    result[paddedSize - 1] = lo & 0xff;
+    return Array.from(result);
+}
+
 function bigintToArray(n, k, x) {
     const mod = BigInt(2) ** BigInt(n);
     let result = [];
@@ -519,12 +553,18 @@ function processPassport(filePath){
     const chunked = getChunkedParams(pk, sig)
 
     const [sk_iden, icao_root, branches] = getFakeIdenData(ec_bytes, pk)
-    
+
+    // SHA-prepad all inputs for the circuit
+    const dg1_padded = shaPrepad(dg1_bytes, dg_hash_type);
+    const dg15_padded = dg15_bytes.length ? shaPrepad(dg15_bytes, dg_hash_type) : [];
+    const ec_padded = shaPrepad(ec_bytes, hash_type);
+    const sa_padded = shaPrepad(sa_bytes, hash_type);
+
     const inputs = {
-        dg1: "[" + dg1_bytes.toString() + "]",
-        dg15: dg15_bytes.length? "[" + dg15_bytes.toString() + "]" : "[]",
-        ec: JSON.stringify(ec_bytes),
-        sa: JSON.stringify(sa_bytes),
+        dg1: "[" + dg1_padded.toString() + "]",
+        dg15: dg15_padded.length? "[" + dg15_padded.toString() + "]" : "[]",
+        ec: JSON.stringify(ec_padded),
+        sa: JSON.stringify(sa_padded),
         pk: JSON.stringify(chunked.pk_chunked.map((x) => "0x" + x.toString(16))).replaceAll("\"", ""),
         reduction: JSON.stringify(chunked.reduction.map((x) => "0x" + x.toString(16))).replaceAll("\"", ""),
         sig: JSON.stringify(chunked.sig_chunked.map((x) => "0x" + x.toString(16))).replaceAll("\"", ""),
@@ -534,10 +574,10 @@ function processPassport(filePath){
     }
 
     const compile_params = {
-        dg1_len: dg1_bytes.length,
-        dg15_len: dg15_bytes.length,
-        ec_len: ec_bytes.length,
-        sa_len: sa_bytes.length,
+        dg1_len: dg1_padded.length,
+        dg15_len: dg15_padded.length,
+        ec_len: ec_padded.length,
+        sa_len: sa_padded.length,
         n: chunked.chunk_number,
         ec_field_size: chunked.ec_field_size,
         dg_hash_type: dg_hash_type,
@@ -550,7 +590,15 @@ function processPassport(filePath){
         aa_shift: aa_shift
     }
 
-    const old_naming_convention = `registerIdentity_${compile_params.sig_type}_${dg_hash_type * 8}_${dg1_bytes.length == 93 ? 3 : 1}_${hash_type <= 32? Math.ceil((ec_bytes.length +8)/ 64) : Math.ceil((ec_bytes.length +8) / 128)}_${ec_shift*8}_${dg1_shift*8}_${dg15_bytes.length == 0? "NA" : (aa_sig_type) + "_" + dg15_shift * 8 + "_" + (dg_hash_type <= 32? Math.ceil((dg15_bytes.length + 8) / 64) : Math.ceil((dg15_bytes.length + 8) / 128)) + "_" + aa_shift * 8}`
+    // Chunk counts for naming (using correct length field per hash type)
+    const dg_length_field = shaLengthFieldSize(dg_hash_type);
+    const sig_length_field = shaLengthFieldSize(hash_type);
+    const dg_block = shaBlockSize(dg_hash_type);
+    const sig_block = shaBlockSize(hash_type);
+    const ec_chunks = Math.ceil((ec_bytes.length * 8 + 1 + sig_length_field * 8) / (sig_block * 8));
+    const dg15_chunks = dg15_bytes.length ? Math.ceil((dg15_bytes.length * 8 + 1 + dg_length_field * 8) / (dg_block * 8)) : 0;
+
+    const old_naming_convention = `registerIdentity_${compile_params.sig_type}_${dg_hash_type * 8}_${dg1_bytes.length == 93 ? 3 : 1}_${ec_chunks}_${ec_shift*8}_${dg1_shift*8}_${dg15_bytes.length == 0? "NA" : (aa_sig_type) + "_" + dg15_shift * 8 + "_" + dg15_chunks + "_" + aa_shift * 8}`
     writeMainToNoir(inputs, compile_params, old_naming_convention);
     writeTestToNoir(inputs, compile_params, old_naming_convention);
     writeToToml(inputs);
