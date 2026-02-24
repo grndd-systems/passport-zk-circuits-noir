@@ -67,6 +67,35 @@ fn truncate_to_28(input: [u8; 32]) -> [u8; 28] {
     output
 }
 
+pub fn digest_prepadded<let N: u32>(msg: [u8; N]) -> HASH {
+    let mut h: STATE = INITIAL_STATE;
+    let num_blocks = N / BLOCK_SIZE;
+    let mut msg_block: MSG_BLOCK = [0; INT_BLOCK_SIZE];
+    for k in 0..N {
+        let block_byte = k % BLOCK_SIZE;
+        let item_idx = block_byte / INT_SIZE;
+        let byte_in_item = block_byte % INT_SIZE;
+        let shift = ((3 - byte_in_item) * 8) as u8;
+        if byte_in_item == 0 {
+            msg_block[item_idx] = (msg[k] as u32) << shift;
+        } else {
+            msg_block[item_idx] = msg_block[item_idx] + ((msg[k] as u32) << shift);
+        }
+        if block_byte == BLOCK_SIZE - 1 {
+            h = sha256_compression(msg_block, h);
+            msg_block = [0; INT_BLOCK_SIZE];
+        }
+    }
+    let mut out_h: [u8; 32] = [0; 32];
+    for j in 0..8 {
+        let h_bytes: [u8; 4] = (h[j] as Field).to_be_bytes();
+        for k in 0..4 {
+            out_h[4 * j + k] = h_bytes[k];
+        }
+    }
+    truncate_to_28(out_h)
+}
+
 // SHA-256 hash function
 #[no_predicates]
 pub fn digest<let N: u32>(msg: [u8; N]) -> HASH {

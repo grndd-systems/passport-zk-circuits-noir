@@ -355,3 +355,18 @@ fn test_ecdsa(){
     );
 }
 
+#[test]
+fn test_ecdsa_ru_passport(){
+    ecdsa_ver(
+        [
+            [0xadb33e412159dce46a9ec8b3fe574e, 0xf7394d15c20bb57c5a],
+            [0x8e54eefd28b6bc6d196570e6148c1e, 0xc5a55433d1aca17a14]
+        ],
+        [
+            [0x0c8c2518fc6b7314f9ac90a64e6860, 0xf8096a0ffe9c419f65],
+            [0x33007dff214aaeed52a6cd51fc2a82, 0xbe1ab10b64568c5c2a]
+        ],
+        [4, 132, 237, 23, 245, 66, 88, 226, 52, 226, 243, 254, 121, 39, 130, 228, 178, 236, 103, 154]
+    );
+}
+

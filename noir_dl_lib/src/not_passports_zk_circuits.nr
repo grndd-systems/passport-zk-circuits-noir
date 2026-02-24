@@ -49,9 +49,9 @@ pub fn register_identity<
 
     // 2. Verify signature
 
-    let mut sa_hash: [u8; HASH_ALGO] = passport_hash::<HASH_ALGO, SA_LEN>(sa);
+    let mut sa_hash: [u8; HASH_ALGO] = passport_hash_prepadded::<HASH_ALGO, SA_LEN>(sa);
     if (SIG_TYPE == 24){
-        let tmp_hash: [u8; 28] = passport_hash::<28, SA_LEN>(sa);
+        let tmp_hash: [u8; 28] = passport_hash_prepadded::<28, SA_LEN>(sa);
         for i in 0..28{
             sa_hash[i] = tmp_hash[i];
         }
@@ -103,14 +103,13 @@ fn passport_verification_flow<
         sa: [u8; SA_LEN],
     ){
     
-    let dg1_hash: [u8; DG_HASH_ALGO] = passport_hash::<DG_HASH_ALGO, DG1_LEN>(dg1);
+    let dg1_hash: [u8; DG_HASH_ALGO] = passport_hash_prepadded::<DG_HASH_ALGO, DG1_LEN>(dg1);
 
-    
     let mut dg15_hash: [u8; DG_HASH_ALGO] = [0; DG_HASH_ALGO];
     if (DG15_LEN != 0){
-        dg15_hash = passport_hash::<DG_HASH_ALGO, DG15_LEN>(dg15);
+        dg15_hash = passport_hash_prepadded::<DG_HASH_ALGO, DG15_LEN>(dg15);
     }
-    let ec_hash: [u8; HASH_ALGO] = passport_hash::<HASH_ALGO, EC_LEN>(ec);
+    let ec_hash: [u8; HASH_ALGO] = passport_hash_prepadded::<HASH_ALGO, EC_LEN>(ec);
     
     for i in 0..DG_HASH_ALGO{
         assert(dg1_hash[i] == ec[i + DG1_SHIFT], "dg1 mismatch");
@@ -864,6 +863,93 @@ unconstrained fn __u8_to_8_u1(x:u8) -> [u1; 8]{
     for i in 0..8{
         out[7 - i] = (x_clone % 2) as u1;
         x_clone = x_clone / 2;
+    }
+    out
+}
+
+fn sha256_digest_prepadded<let N: u32>(msg: [u8; N]) -> [u8; 32] {
+    let mut state: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+    ];
+    let mut msg_block: [u32; 16] = [0; 16];
+    for k in 0..N {
+        let block_byte = k % 64;
+        let item_idx = block_byte / 4;
+        let byte_in_item = block_byte % 4;
+        let shift = ((3 - byte_in_item) * 8) as u8;
+        if byte_in_item == 0 {
+            msg_block[item_idx] = (msg[k] as u32) << shift;
+        } else {
+            msg_block[item_idx] = msg_block[item_idx] + ((msg[k] as u32) << shift);
+        }
+        if block_byte == 63 {
+            state = std::hash::sha256_compression(msg_block, state);
+            msg_block = [0; 16];
+        }
+    }
+    let mut out: [u8; 32] = [0; 32];
+    for j in 0..8 {
+        let h_bytes: [u8; 4] = (state[j] as Field).to_be_bytes();
+        for k in 0..4 {
+            out[4 * j + k] = h_bytes[k];
+        }
+    }
+    out
+}
+
+fn sha512_digest_prepadded<let N: u32>(msg: [u8; N]) -> [u8; 64] {
+    // SHA-512 initial hash values
+    let mut h: [u64; 8] = [
+        0x6a09e667f3bcc908, 0xbb67ae8584caa73b,
+        0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1,
+        0x510e527fade682d1, 0x9b05688c2b3e6c1f,
+        0x1f83d9abfb41bd6b, 0x5be0cd19137e2179
+    ];
+    let mut msg_block: [u8; 128] = [0; 128];
+    let mut i: u64 = 0;
+    for k in 0..N {
+        msg_block[i] = msg[k];
+        i = i + 1;
+        if i == 128 {
+            let c = super::sha384::sha_c(super::sha384::msg_u8_to_u64(msg_block), h);
+            for j in 0..8 {
+                h[j] = std::wrapping_add(h[j], c[j]);
+            }
+            i = 0;
+        }
+    }
+    let mut out: [u8; 64] = [0; 64];
+    for j in 0..8 {
+        let h_bytes: [u8; 8] = (h[7 - j] as Field).to_le_bytes();
+        for k in 0..8 {
+            out[63 - 8 * j - k] = h_bytes[k];
+        }
+    }
+    out
+}
+
+pub fn passport_hash_prepadded<let HASH_SIZE: u32, let N: u32>(preimage: [u8; N]) -> [u8; HASH_SIZE] {
+    let mut out: [u8; HASH_SIZE] = [0; HASH_SIZE];
+    if (HASH_SIZE == 20) {
+        let hash_result = super::sha1::digest_prepadded(preimage);
+        for i in 0..20 { out[i] = hash_result[i]; }
+    }
+    if (HASH_SIZE == 28) {
+        let hash_result = super::sha224::digest_prepadded(preimage);
+        for i in 0..28 { out[i] = hash_result[i]; }
+    }
+    if (HASH_SIZE == 32) {
+        let hash_result = sha256_digest_prepadded(preimage);
+        for i in 0..32 { out[i] = hash_result[i]; }
+    }
+    if (HASH_SIZE == 48) {
+        let hash_result = super::sha384::digest_prepadded(preimage);
+        for i in 0..48 { out[i] = hash_result[i]; }
+    }
+    if (HASH_SIZE == 64) {
+        let hash_result = sha512_digest_prepadded(preimage);
+        for i in 0..64 { out[i] = hash_result[i]; }
     }
     out
 }

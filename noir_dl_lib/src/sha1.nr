@@ -102,6 +102,21 @@ fn process_chunk(state: [u32; 5], chunk: [u32; 16]) -> [u32; 5] {
     ]
 }
 
+pub fn digest_prepadded<let N: u32>(msg: [u8; N]) -> [u8; 20] {
+    let mut msg_block: [u8; 64] = [0; 64];
+    let mut i: u64 = 0;
+    let mut state = init();
+    for k in 0..N {
+        msg_block[i] = msg[k];
+        i = i + 1;
+        if i == 64 {
+            state = process_chunk(state, u8_to_u32(msg_block));
+            i = 0;
+        }
+    }
+    u32_to_u8(state)
+}
+
 pub fn digest<let N: u32>(msg: [u8; N]) -> [u8; 20] {
     let mut msg_block: [u8; 64] = [0; 64];
     let mut i: u64 = 0; // Message byte pointer
